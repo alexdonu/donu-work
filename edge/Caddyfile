@@ -1,0 +1,13 @@
+# donu.work itself: the static page with a card per project (site/ in this repo).
+donu.work {
+	encode zstd gzip
+	root * /srv/www
+	file_server
+}
+
+www.donu.work {
+	redir https://donu.work{uri} permanent
+}
+
+# One file per project, written by that project's own deploy (see README.md).
+import /etc/caddy-sites/*.caddy

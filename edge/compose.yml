@@ -1,0 +1,34 @@
+# The edge of the server: the one Caddy that owns ports 80/443 and routes every *.donu.work host.
+# Lives in /opt/edge on the Kamatera server (uploaded by this repo's deploy workflow).
+#
+# Projects are separate compose stacks in /opt/<project>. They join the external `web` network under an alias
+# (e.g. `present-picker`) and drop their own route file into /opt/edge/sites/<project>.caddy, then reload Caddy.
+# Nothing here has to change when a project is added.
+name: edge
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Folders, not single files: a file bind mount keeps pointing at the old inode after an upload replaces it.
+      - ./conf:/etc/caddy:ro
+      - ./sites:/etc/caddy-sites:ro
+      - ./www:/srv/www:ro
+      # The TLS certificates; losing them only means Caddy asks Let's Encrypt again.
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - web
+
+networks:
+  web:
+    external: true
+
+volumes:
+  caddy_data:
+  caddy_config:
