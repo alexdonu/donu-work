@@ -1,11 +1,23 @@
+# The server sits behind a Cloudflare Tunnel: Cloudflare holds the certificates and terminates HTTPS, and the
+# tunnel (the `tunnel` service in compose.yml) hands every request to this Caddy over plain HTTP. So Caddy gets no
+# certificates and every site address starts with http://.
+{
+	auto_https off
+	servers {
+		# Requests come from cloudflared on the Docker network: keep its X-Forwarded-For/-Proto instead of
+		# overwriting them, so apps see the visitor's IP and that they are on https (cookies are marked Secure).
+		trusted_proxies static private_ranges
+	}
+}
+
 # donu.work itself: the static page with a card per project (site/ in this repo).
-donu.work {
+http://donu.work {
 	encode zstd gzip
 	root * /srv/www
 	file_server
 }
 
-www.donu.work {
+http://www.donu.work {
 	redir https://donu.work{uri} permanent
 }
 

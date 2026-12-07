@@ -1,5 +1,5 @@
-# The edge of the server: the one Caddy that owns ports 80/443 and routes every *.donu.work host.
-# Lives in /opt/edge on the Kamatera server (uploaded by this repo's deploy workflow).
+# The edge of the server: the one Caddy that routes every *.donu.work host, and the Cloudflare Tunnel that brings
+# the traffic in. Lives in /opt/edge on the Pixel server (copied there by this repo's deploy workflow).
 #
 # Projects are separate compose stacks in /opt/<project>. They join the external `web` network under an alias
 # (e.g. `present-picker`) and drop their own route file into /opt/edge/sites/<project>.caddy, then reload Caddy.
@@ -10,18 +10,32 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    # Not reachable from outside the phone: only the tunnel and local checks (curl -H 'Host: …') talk to it.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "127.0.0.1:8080:80"
     volumes:
       # Folders, not single files: a file bind mount keeps pointing at the old inode after an upload replaces it.
       - ./conf:/etc/caddy:ro
       - ./sites:/etc/caddy-sites:ro
       - ./www:/srv/www:ro
-      # The TLS certificates; losing them only means Caddy asks Let's Encrypt again.
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - web
+
+  # The way in from the internet: an outbound connection to Cloudflare, so the phone needs no public IP and no
+  # open port. Cloudflare sends every donu.work / *.donu.work request through it to Caddy.
+  # Enabled by COMPOSE_PROFILES=tunnel in /opt/edge/.env once /opt/edge/cloudflared/ holds the tunnel's
+  # credentials (created on the server with `cloudflared tunnel create`, never committed).
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --credentials-file /etc/cloudflared/credentials.json --url http://caddy:80 donu-work
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - caddy
     networks:
       - web
 

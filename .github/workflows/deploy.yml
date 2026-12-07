@@ -10,51 +10,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Runs on the Pixel server itself (a self-hosted runner, see server/add-runner.sh): no SSH, the files are copied
+  # straight into /opt/edge.
   deploy:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, pixel]
     environment: Production
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up SSH
+      # /opt/edge/sites, /opt/edge/.env and /opt/edge/cloudflared are left alone: the projects' route files and
+      # the tunnel's settings and credentials live there.
+      - name: Install files
         run: |
-          install -d -m 700 ~/.ssh
-          echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          echo "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          cat > ~/.ssh/config <<EOF
-          Host prod
-            HostName $DEPLOY_HOST
-            User deploy
-            IdentityFile ~/.ssh/deploy_key
-            IdentitiesOnly yes
-          EOF
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-
-      # /opt/edge/sites is left alone: it holds the projects' route files, which their own deploys write.
-      - name: Upload
-        run: |
-          ssh prod 'install -d /opt/edge/conf /opt/edge/sites /opt/edge/www'
-          scp edge/compose.yml prod:/opt/edge/compose.yml
-          scp edge/Caddyfile prod:/opt/edge/conf/Caddyfile
-          tar -C site -cz . | ssh prod 'rm -rf /opt/edge/www.new && mkdir /opt/edge/www.new && tar -C /opt/edge/www.new -xz \
-            && find /opt/edge/www -mindepth 1 -delete && cp -a /opt/edge/www.new/. /opt/edge/www/ && rm -rf /opt/edge/www.new'
+          install -d /opt/edge/conf /opt/edge/sites /opt/edge/www
+          cp edge/compose.yml /opt/edge/compose.yml
+          cp edge/Caddyfile /opt/edge/conf/Caddyfile
+          find /opt/edge/www -mindepth 1 -delete
+          cp -a site/. /opt/edge/www/
 
       # `caddy reload` swaps the config atomically: a broken Caddyfile fails this step and the old config keeps serving.
-      - name: Start or reload Caddy
+      - name: Start or reload
+        working-directory: /opt/edge
         run: |
-          ssh prod 'docker network inspect web >/dev/null 2>&1 || docker network create web
-            cd /opt/edge
-            docker compose up -d
-            docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile'
+          docker network inspect web >/dev/null 2>&1 || docker network create web
+          docker compose up -d --remove-orphans
+          docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 
       - name: Check donu.work
         run: |
           for i in $(seq 1 12); do
-            curl -fsS -o /dev/null https://donu.work && exit 0
+            curl -fsS -o /dev/null -H 'Host: donu.work' http://127.0.0.1:8080/ && exit 0
             sleep 5
           done
           exit 1
